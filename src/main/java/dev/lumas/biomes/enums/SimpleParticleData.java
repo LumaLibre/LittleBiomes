@@ -45,7 +45,10 @@ public enum SimpleParticleData {
     public ParticleData create(String context) {
         Object parsedContext;
         if (contextType == Material.class) {
-            parsedContext = Material.valueOf(context);
+            parsedContext = Material.matchMaterial(context);
+            if (parsedContext == null) {
+                throw new IllegalArgumentException("Unknown material for " + name() + " particle data: " + context);
+            }
         } else if (contextType == float.class) {
             parsedContext = Float.parseFloat(context);
         } else if (contextType == String.class) {

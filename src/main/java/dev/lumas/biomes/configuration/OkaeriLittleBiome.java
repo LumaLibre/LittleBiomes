@@ -3,7 +3,6 @@ package dev.lumas.biomes.configuration;
 import dev.lumas.biomes.enums.SimpleParticleData;
 import dev.wyck.biome.CustomBiome;
 import dev.wyck.environment.GrassColorModifier;
-import dev.wyck.environment.attribute.EnvironmentAttribute;
 import dev.wyck.environment.attribute.EnvironmentAttributeMap;
 import dev.wyck.environment.attribute.EnvironmentAttributeSupplier;
 import dev.wyck.environment.attribute.EnvironmentAttributes;
@@ -35,7 +34,6 @@ import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -106,7 +104,7 @@ public class OkaeriLittleBiome extends OkaeriConfig {
     public CustomBiome customBiome() {
         ParticleCatalog particleCatalog = createParticleCatalog();
 
-        List<EnvironmentAttribute<?>> environmentAttributes = new ArrayList<>();
+        EnvironmentAttributeMap environmentAttributeMap = EnvironmentAttributeMap.EMPTY;
         for (var entry : (this.environmentAttributes != null ? this.environmentAttributes.entrySet() : new HashMap<String, Object>().entrySet())) {
             EnvironmentAttributeSupplier supplier = EnvironmentAttributes.byId(entry.getKey());
             if (supplier == null) {
@@ -123,12 +121,8 @@ public class OkaeriLittleBiome extends OkaeriConfig {
                 value = coerceNumber(value, supplier);
             }
 
-            EnvironmentAttribute attr = supplier.unbox(value);
-            environmentAttributes.add(attr);
+            environmentAttributeMap = environmentAttributeMap.with(supplier, value);
         }
-
-        EnvironmentAttributeMap environmentAttributeMap = EnvironmentAttributeMap.of(
-            environmentAttributes.toArray(new EnvironmentAttribute[0]));
 
         String dryFoliageColor = this.dryFoliageColor != null ? this.dryFoliageColor : this.foliageColor;
 
