@@ -12,6 +12,10 @@ public record SimpleBlockLocation(/* transient */ World world, int x, int y, int
         return new SimpleBlockLocation(world, x, y, z);
     }
 
+    public SimpleBlockLocation above() {
+        return new SimpleBlockLocation(world, x, y + 1, z);
+    }
+
     public Location toLocation() {
         return new Location(world, x, y, z);
     }

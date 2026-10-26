@@ -8,6 +8,7 @@ import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Finds anchors in chunks that are already loaded.
@@ -58,17 +59,19 @@ public final class AnchorScanner {
             WorldTiedChunkLocation worldTiedChunkLocation = WorldTiedChunkLocation.of(chunk);
             ResourceKey biomeKey = ResourceKey.fromString(biomeKeyString);
             SimpleBlockLocation anchorLocation = SimpleBlockLocation.fromSerialized(serializedAnchor, chunk.getWorld());
+            Integer radiusBlocks = PlacedLittleBiome.radiusOf(chunk);
+            AnchorExtension extension = AnchorExtension.of(chunk);
 
-            if (CachedLittleBiomes.INSTANCE.cacheChunk(worldTiedChunkLocation, biomeKey, anchorLocation)) {
+            if (CachedLittleBiomes.INSTANCE.cacheChunk(worldTiedChunkLocation, biomeKey, anchorLocation, radiusBlocks, extension)) {
                 LittleBiomes.debug("Cached anchor at %d,%d in world %s from a loaded-chunk scan.".formatted(
                         chunkX, chunkZ, world.getName()
                 ));
-                refreshAround(chunk, biomeKey);
+                refreshAround(chunk, biomeKey, radiusBlocks, extension);
             }
         });
     }
 
-    public static void refreshAround(Chunk chunk, ResourceKey biomeKey) {
-        BIOME_UPDATER.updateChunkRadius(chunk, LittleBiomes.okaeriConfig().anchorBiomeChunkRadius(biomeKey));
+    public static void refreshAround(Chunk chunk, ResourceKey biomeKey, @Nullable Integer radiusBlocks, @Nullable AnchorExtension extension) {
+        BIOME_UPDATER.updateChunkRadius(chunk, LittleBiomes.okaeriConfig().anchorBiomeChunkRadius(biomeKey, radiusBlocks, extension));
     }
 }

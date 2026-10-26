@@ -138,6 +138,12 @@ public final class PersonalAnchorMenu implements InventoryHolder {
             return false;
         }
 
+        // Only the biome key is stored for personal biomes, so a sized anchor would come back as a regular one.
+        if (KeyedData.ANCHOR_RADIUS.matches(candidate) || KeyedData.ANCHOR_VARIANT.matches(candidate)) {
+            TextUtil.msg(player, "<red>Only regular-sized anchors can be used as a personal biome.");
+            return false;
+        }
+
         this.storedAnchor = anchorKey;
         PersonalBiomes.INSTANCE.setAnchor(player, anchorKey);
         renderAnchorSlot();

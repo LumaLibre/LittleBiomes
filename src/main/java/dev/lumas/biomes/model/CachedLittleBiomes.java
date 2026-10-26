@@ -129,8 +129,9 @@ public final class CachedLittleBiomes {
         return false;
     }
 
-    public boolean cacheChunk(WorldTiedChunkLocation location, ResourceKey biomeKey, SimpleBlockLocation anchor) {
-        CachedAnchor cachedAnchor = new CachedAnchor(biomeKey, anchor);
+    public boolean cacheChunk(WorldTiedChunkLocation location, ResourceKey biomeKey, SimpleBlockLocation anchor,
+                              @Nullable Integer radiusBlocks, @Nullable AnchorExtension extension) {
+        CachedAnchor cachedAnchor = new CachedAnchor(biomeKey, anchor, radiusBlocks, extension);
         if (cachedAnchor.equals(cachedChunkLocations.put(location, cachedAnchor))) {
             return false; // re-reported on chunk load; the lookups are still good
         }
@@ -184,7 +185,7 @@ public final class CachedLittleBiomes {
             }
 
             SimpleBlockLocation anchor = cachedAnchor.anchor();
-            long radius = radiusInHalfBlocks(cachedAnchor.biomeKey());
+            long radius = radiusInHalfBlocks(cachedAnchor);
             long radiusSquared = radius * radius;
             long anchorX = anchorCentre(anchor.x());
             long anchorZ = anchorCentre(anchor.z());
@@ -222,8 +223,8 @@ public final class CachedLittleBiomes {
         return worldGuardHook.getWorldGuardRegionLittleBiomeName(chunk);
     }
 
-    private static long radiusInHalfBlocks(ResourceKey biomeKey) {
-        return (long) LittleBiomes.okaeriConfig().anchorBiomeRadiusBlocks(biomeKey) << 1;
+    private static long radiusInHalfBlocks(CachedAnchor cachedAnchor) {
+        return (long) LittleBiomes.okaeriConfig().anchorBiomeRadiusBlocks(cachedAnchor.biomeKey(), cachedAnchor.radiusBlocks(), cachedAnchor.extension()) << 1;
     }
 
     private static long anchorCentre(int blockCoordinate) {
@@ -346,7 +347,8 @@ public final class CachedLittleBiomes {
         private static final ChunkCoverage EMPTY = new ChunkCoverage(List.of(), false);
     }
 
-    public record CachedAnchor(ResourceKey biomeKey, SimpleBlockLocation anchor) { }
+    public record CachedAnchor(ResourceKey biomeKey, SimpleBlockLocation anchor, @Nullable Integer radiusBlocks,
+                               @Nullable AnchorExtension extension) { }
 
     private record AnchorQuery(WorldTiedChunkLocation chunk, ResourceKey biomeKey, boolean foreign) { }
 }

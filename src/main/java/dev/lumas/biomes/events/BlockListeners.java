@@ -3,21 +3,26 @@ package dev.lumas.biomes.events;
 import com.google.common.base.Preconditions;
 import dev.lumas.biomes.util.Executors;
 import dev.lumas.biomes.LittleBiomes;
+import dev.lumas.biomes.model.AnchorExtension;
 import dev.lumas.biomes.model.CachedLittleBiomes;
 import dev.lumas.biomes.model.KeyedData;
 import dev.lumas.biomes.model.PlacedLittleBiome;
 import dev.lumas.biomes.model.SimpleBlockLocation;
 import dev.lumas.biomes.model.WorldTiedChunkLocation;
-import dev.wyck.keys.ResourceKey;
 import dev.wyck.renderer.updater.BiomeUpdater;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Chunk;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
+import org.bukkit.SoundCategory;
+import org.bukkit.SoundGroup;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.block.BlockState;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.block.data.Levelled;
+import org.bukkit.block.data.Waterlogged;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -25,11 +30,15 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
+import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
@@ -58,8 +67,9 @@ public class BlockListeners implements Listener {
 
         SimpleBlockLocation anchorLocation = SimpleBlockLocation.fromSerialized(serializedAnchor, chunk.getWorld());
 
-        if (!anchorLocation.matchesBlock(block)) {
-            return; // Only proceed if the broken block is the anchor
+        boolean isExtender = isExtenderBlock(chunk, anchorLocation, block);
+        if (!isExtender && !anchorLocation.matchesBlock(block)) {
+            return; // Only proceed if the broken block is the anchor or its extender
         }
 
         Player player = event.getPlayer();
@@ -70,15 +80,24 @@ public class BlockListeners implements Listener {
         }
 
         PlacedLittleBiome placedLittleBiome = PlacedLittleBiome.fromChunk(chunk);
-        placedLittleBiome.onRemove(block);
-        CachedLittleBiomes.INSTANCE.uncacheChunk(worldTiedChunkLocation);
+        boolean dropItems = player.getGameMode() != GameMode.CREATIVE;
+        if (isExtender) {
+            removeExtension(chunk, placedLittleBiome);
+        } else {
+            placedLittleBiome.onRemove(block);
+            CachedLittleBiomes.INSTANCE.uncacheChunk(worldTiedChunkLocation);
+            popExtender(block, placedLittleBiome.extension(), dropItems);
+        }
 
-        int radius = LittleBiomes.okaeriConfig().anchorBiomeChunkRadius(placedLittleBiome.biomeKey());
-        BIOME_UPDATER.updateChunkRadius(chunk, radius);
+        // Covers the extended radius too, so chunks that fall out of it get refreshed
+        BIOME_UPDATER.updateChunkRadius(chunk, placedLittleBiome.chunkRadius());
 
-        if (player.getGameMode() != GameMode.CREATIVE) {
+        if (dropItems) {
             event.setDropItems(false);
-            block.getWorld().dropItemNaturally(block.getLocation().toCenterLocation(), placedLittleBiome.anchorItemStack());
+            ItemStack drop = isExtender
+                    ? Preconditions.checkNotNull(placedLittleBiome.extension()).itemStack()
+                    : placedLittleBiome.anchorItemStack();
+            block.getWorld().dropItemNaturally(block.getLocation().toCenterLocation(), drop);
             doCooldown(player);
         }
     }
@@ -86,6 +105,11 @@ public class BlockListeners implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockPlace(BlockPlaceEvent event) {
         ItemStack itemStack = event.getItemInHand();
+
+        if (KeyedData.ANCHOR_EXTENDER.matches(itemStack)) {
+            checkExtenderPlace(event);
+            return;
+        }
 
         if (!KeyedData.ANCHOR.matches(itemStack)) {
             return; // Not a little biome anchor
@@ -109,35 +133,58 @@ public class BlockListeners implements Listener {
 
         SimpleBlockLocation simpleBlockLocation = SimpleBlockLocation.of(block.getWorld(), block.getX(), block.getY(), block.getZ());
 
-        String ResourceKeyString = Preconditions.checkNotNull(KeyedData.ANCHOR.get(itemStack), "Expected biome name in anchor item stack.");
-        ResourceKey resourceKey = ResourceKey.fromString(ResourceKeyString);
-
-
-        PlacedLittleBiome placedLittleBiome = new PlacedLittleBiome(simpleBlockLocation, resourceKey);
+        PlacedLittleBiome placedLittleBiome = PlacedLittleBiome.fromItem(simpleBlockLocation, itemStack);
         placedLittleBiome.onPlace(block);
         WorldTiedChunkLocation worldTiedChunkLocation = WorldTiedChunkLocation.of(block.getChunk());
-        CachedLittleBiomes.INSTANCE.cacheChunk(worldTiedChunkLocation, resourceKey, simpleBlockLocation);
+        CachedLittleBiomes.INSTANCE.cacheChunk(worldTiedChunkLocation, placedLittleBiome.biomeKey(), simpleBlockLocation, placedLittleBiome.radiusBlocks(), null);
 
-        int radius = LittleBiomes.okaeriConfig().anchorBiomeChunkRadius(resourceKey);
-        BIOME_UPDATER.updateChunkRadius(block.getChunk(), radius);
+        BIOME_UPDATER.updateChunkRadius(block.getChunk(), placedLittleBiome.chunkRadius());
+    }
+
+    private void checkExtenderPlace(BlockPlaceEvent event) {
+        Block block = event.getBlockPlaced();
+        SimpleBlockLocation anchorLocation = anchorLocationOf(block.getChunk());
+        if (anchorLocation == null || !anchorLocation.matchesBlock(block.getRelative(BlockFace.DOWN))) {
+            event.getPlayer().sendActionBar(Component.text("Anchor extenders can only be placed on top of a biome anchor.").color(NamedTextColor.RED));
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onExtenderPlaced(BlockPlaceEvent event) {
+        AnchorExtension extension = AnchorExtension.of(event.getItemInHand());
+        if (extension == null) {
+            return; // Not an anchor extender
+        }
+
+        Chunk chunk = event.getBlockPlaced().getChunk();
+        // The spot on top of the anchor was free, so any extension still stored here is left over
+        // from an extender that's gone. Overwrite it, but still refresh the area it covered.
+        PlacedLittleBiome previous = PlacedLittleBiome.fromChunk(chunk);
+        extension.writeTo(chunk);
+
+        PlacedLittleBiome placedLittleBiome = PlacedLittleBiome.fromChunk(chunk);
+        CachedLittleBiomes.INSTANCE.cacheChunk(WorldTiedChunkLocation.of(chunk), placedLittleBiome.biomeKey(),
+                placedLittleBiome.anchor(), placedLittleBiome.radiusBlocks(), placedLittleBiome.extension());
+
+        BIOME_UPDATER.updateChunkRadius(chunk, Math.max(previous.chunkRadius(), placedLittleBiome.chunkRadius()));
+        LittleBiomes.debug("Extended anchor at %s in world %s with %s (%s)".formatted(
+                placedLittleBiome.anchor().serialize(), chunk.getWorld().getName(), extension.name(), extension.describe()
+        ));
     }
 
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPistonExtend(BlockPistonExtendEvent event) {
-        Chunk chunk = event.getBlock().getChunk();
-        WorldTiedChunkLocation worldTiedChunkLocation = WorldTiedChunkLocation.of(chunk);
-        if (!CachedLittleBiomes.INSTANCE.isChunkCached(worldTiedChunkLocation)) {
-            return; // Chunk does not have an anchor in it
+        if (movesAnchor(event.getBlocks())) {
+            event.setCancelled(true);
         }
+    }
 
-        String serializedAnchor = Preconditions.checkNotNull(KeyedData.ANCHOR_BLOCK.get(chunk), "Expected to find anchor data for little biome in chunk (%d, %d) in world %s".formatted(chunk.getX(), chunk.getZ(), chunk.getWorld().getName()));
-        SimpleBlockLocation anchorLocation = SimpleBlockLocation.fromSerialized(serializedAnchor, chunk.getWorld());
-        for (Block block : event.getBlocks()) {
-            if (anchorLocation.matchesBlock(block)) {
-                event.setCancelled(true);
-                return; // Cancel the event if the anchor block is being moved
-            }
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onPistonRetract(BlockPistonRetractEvent event) {
+        if (movesAnchor(event.getBlocks())) {
+            event.setCancelled(true);
         }
     }
 
@@ -162,40 +209,134 @@ public class BlockListeners implements Listener {
         }
 
 
-        String biomeName = Preconditions.checkNotNull(KeyedData.CHUNK_BIOME.get(chunk), "Expected biome name for little biome in chunk (%d, %d) in world %s".formatted(block.getChunk().getX(), block.getChunk().getZ(), block.getWorld().getName()));
-        ResourceKey resourceKey = ResourceKey.fromString(biomeName);
-        PlacedLittleBiome placedLittleBiome = new PlacedLittleBiome(anchorLocation, resourceKey);
+        PlacedLittleBiome placedLittleBiome = PlacedLittleBiome.fromChunk(chunk);
         placedLittleBiome.onRemove(block);
         CachedLittleBiomes.INSTANCE.uncacheChunk(worldTiedChunkLocation);
 
         block.setBlockData(AIR_BLOCK_DATA); // Remove the anchor block
         block.getWorld().dropItemNaturally(block.getLocation().toCenterLocation(), placedLittleBiome.anchorItemStack());
+        popExtender(block, placedLittleBiome.extension(), true);
 
 
         event.setCancelled(true); // Prevent physics updates on the anchor block
 
 
-        int radius = LittleBiomes.okaeriConfig().anchorBiomeChunkRadius(resourceKey);
-        BIOME_UPDATER.updateChunkRadius(chunk, radius);
+        BIOME_UPDATER.updateChunkRadius(chunk, placedLittleBiome.chunkRadius());
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPlayerInteract(PlayerInteractEvent event) {
-        Chunk chunk = event.getPlayer().getLocation().getChunk();
-        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || !CachedLittleBiomes.INSTANCE.isChunkCached(WorldTiedChunkLocation.of(chunk))) {
+        Block clickedBlock = event.getClickedBlock();
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || clickedBlock == null) {
             return;
         }
 
-        String serializedAnchor = Preconditions.checkNotNull(KeyedData.ANCHOR_BLOCK.get(chunk), "Expected to find anchor data for little biome in chunk (%d, %d) in world %s".formatted(
-                chunk.getX(), chunk.getZ(), chunk.getWorld().getName()
-        ));
-        SimpleBlockLocation anchorLocation = SimpleBlockLocation.fromSerialized(serializedAnchor, chunk.getWorld());
-        Block clickedBlock = event.getClickedBlock();
-        if (clickedBlock == null || !anchorLocation.matchesBlock(clickedBlock)) {
+        Chunk chunk = clickedBlock.getChunk();
+        if (!CachedLittleBiomes.INSTANCE.isChunkCached(WorldTiedChunkLocation.of(chunk))) {
+            return; // Chunk does not have an anchor in it
+        }
+
+        SimpleBlockLocation anchorLocation = anchorLocationOf(chunk);
+        if (anchorLocation == null || !anchorLocation.matchesBlock(clickedBlock)) {
             return; // Not the anchor block
         }
 
-        event.setCancelled(true); // Prevent any interaction with the anchor item unless it's a left click
+        event.setCancelled(true); // Never let the anchor be used, e.g. opening an anvil's GUI
+
+        Player player = event.getPlayer();
+        EquipmentSlot hand = event.getHand();
+        ItemStack itemStack = event.getItem();
+        if (hand == null || itemStack == null || !KeyedData.ANCHOR_EXTENDER.matches(itemStack)) {
+            return;
+        }
+        if (hand == EquipmentSlot.OFF_HAND && KeyedData.ANCHOR_EXTENDER.matches(player.getInventory().getItemInMainHand())) {
+            return; // Already tried with the main hand
+        }
+
+        placeExtender(player, hand, clickedBlock);
+    }
+
+    private static void placeExtender(Player player, EquipmentSlot hand, Block anchorBlock) {
+        Block block = anchorBlock.getRelative(BlockFace.UP);
+        if (block.getType() == AnchorExtension.MATERIAL) {
+            player.sendActionBar(Component.text("This anchor has already been extended.").color(NamedTextColor.RED));
+            return;
+        }
+        if (!block.isReplaceable()) {
+            player.sendActionBar(Component.text("There's no room on top of this anchor.").color(NamedTextColor.RED));
+            return;
+        }
+
+        ItemStack itemStack = player.getInventory().getItem(hand);
+        BlockState replacedState = block.getState();
+        BlockData blockData = AnchorExtension.MATERIAL.createBlockData();
+        if (blockData instanceof Waterlogged waterlogged) {
+            waterlogged.setWaterlogged(block.getBlockData() instanceof Levelled levelled
+                    && block.getType() == Material.WATER && levelled.getLevel() == 0);
+        }
+        block.setBlockData(blockData);
+
+        BlockPlaceEvent placeEvent = new BlockPlaceEvent(block, replacedState, anchorBlock, itemStack, player, true, hand);
+        if (!placeEvent.callEvent()) {
+            replacedState.update(true, false);
+            return;
+        }
+
+        if (player.getGameMode() != GameMode.CREATIVE) {
+            player.getInventory().setItem(hand, itemStack.subtract());
+        }
+        SoundGroup soundGroup = blockData.getSoundGroup();
+        block.getWorld().playSound(block.getLocation().toCenterLocation(), soundGroup.getPlaceSound(), SoundCategory.BLOCKS,
+                (soundGroup.getVolume() + 1) / 2, soundGroup.getPitch() * 0.8f);
+        player.swingHand(hand);
+    }
+
+
+    @Nullable
+    private static SimpleBlockLocation anchorLocationOf(Chunk chunk) {
+        String serializedAnchor = KeyedData.ANCHOR_BLOCK.get(chunk);
+        return serializedAnchor != null ? SimpleBlockLocation.fromSerialized(serializedAnchor, chunk.getWorld()) : null;
+    }
+
+    private static boolean isExtenderBlock(Chunk chunk, SimpleBlockLocation anchorLocation, Block block) {
+        return KeyedData.ANCHOR_EXTENDER.matches(chunk) && anchorLocation.above().matchesBlock(block);
+    }
+
+    private static boolean movesAnchor(List<Block> blocks) {
+        for (Block block : blocks) {
+            Chunk chunk = block.getChunk();
+            if (!CachedLittleBiomes.INSTANCE.isChunkCached(WorldTiedChunkLocation.of(chunk))) {
+                continue; // Chunk does not have an anchor in it
+            }
+
+            SimpleBlockLocation anchorLocation = anchorLocationOf(chunk);
+            if (anchorLocation != null && (anchorLocation.matchesBlock(block) || isExtenderBlock(chunk, anchorLocation, block))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void removeExtension(Chunk chunk, PlacedLittleBiome placedLittleBiome) {
+        AnchorExtension.removeFrom(chunk);
+        CachedLittleBiomes.INSTANCE.cacheChunk(WorldTiedChunkLocation.of(chunk), placedLittleBiome.biomeKey(),
+                placedLittleBiome.anchor(), placedLittleBiome.radiusBlocks(), null);
+    }
+
+    private static void popExtender(Block anchorBlock, @Nullable AnchorExtension extension, boolean dropItem) {
+        if (extension == null) {
+            return;
+        }
+
+        Block extenderBlock = anchorBlock.getRelative(BlockFace.UP);
+        if (extenderBlock.getType() != AnchorExtension.MATERIAL) {
+            return;
+        }
+
+        extenderBlock.setBlockData(AIR_BLOCK_DATA);
+        if (dropItem) {
+            extenderBlock.getWorld().dropItemNaturally(extenderBlock.getLocation().toCenterLocation(), extension.itemStack());
+        }
     }
 
 

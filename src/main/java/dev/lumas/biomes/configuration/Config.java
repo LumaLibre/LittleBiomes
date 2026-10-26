@@ -1,6 +1,7 @@
 package dev.lumas.biomes.configuration;
 
 import dev.lumas.biomes.enums.SimpleParticleData;
+import dev.lumas.biomes.model.AnchorExtension;
 import dev.wyck.environment.attribute.EnvironmentAttributes;
 import dev.wyck.keys.ResourceKey;
 import dev.wyck.environment.particle.ParticleTypes;
@@ -85,11 +86,34 @@ public class Config extends OkaeriConfig {
     );
 
 
+    private Set<OkaeriAnchorVariant> anchorVariants = Set.of(
+            OkaeriAnchorVariant.of(
+                    "basic_blue_xl",
+                    "basic_blue",
+                    Material.LODESTONE,
+                    "<blue><b>Basic Blue Biome Anchor XL",
+                    List.of(
+                            "<gray>A simple little biome that is blue everywhere.",
+                            "<gray>Covers twice the area of a regular anchor!"
+                    ),
+                    128
+            )
+    );
 
-    /**
-     * The anchor radius expressed in chunks, rounded up. Used when refreshing chunks around an
-     * anchor -- it has to cover every chunk the circle can touch, so it errs on the wide side.
-     */
+    private Set<OkaeriAnchorExtender> anchorExtenders = Set.of(
+            OkaeriAnchorExtender.of(
+                    "basic_extender",
+                    "<#9AFB82><b>Biome Anchor</b></#9AFB82> <#F7FFC9>Extender",
+                    List.of(
+                            "<gray>Place on top of a biome anchor",
+                            "<gray>to extend its reach by <#F7FFC9>%reach%<gray>!"
+                    ),
+                    1.5,
+                    0
+            )
+    );
+
+
     public int anchorBiomeChunkRadius() {
         return anchorBiomeChunkRadius(anchorBiomeRadiusBlocks);
     }
@@ -109,6 +133,30 @@ public class Config extends OkaeriConfig {
     }
 
 
+    public int anchorBiomeRadiusBlocks(ResourceKey biomeKey, @Nullable Integer anchorRadiusBlocks) {
+        if (anchorRadiusBlocks != null && anchorRadiusBlocks > 0) {
+            return anchorRadiusBlocks;
+        }
+        return anchorBiomeRadiusBlocks(biomeKey);
+    }
+
+
+    public int anchorBiomeChunkRadius(ResourceKey biomeKey, @Nullable Integer anchorRadiusBlocks) {
+        return anchorBiomeChunkRadius(anchorBiomeRadiusBlocks(biomeKey, anchorRadiusBlocks));
+    }
+
+
+    public int anchorBiomeRadiusBlocks(ResourceKey biomeKey, @Nullable Integer anchorRadiusBlocks, @Nullable AnchorExtension extension) {
+        int radiusBlocks = anchorBiomeRadiusBlocks(biomeKey, anchorRadiusBlocks);
+        return extension != null ? extension.apply(radiusBlocks) : radiusBlocks;
+    }
+
+
+    public int anchorBiomeChunkRadius(ResourceKey biomeKey, @Nullable Integer anchorRadiusBlocks, @Nullable AnchorExtension extension) {
+        return anchorBiomeChunkRadius(anchorBiomeRadiusBlocks(biomeKey, anchorRadiusBlocks, extension));
+    }
+
+
     private static int anchorBiomeChunkRadius(int radiusBlocks) {
         return (radiusBlocks >> 4) + 1;
     }
@@ -124,6 +172,24 @@ public class Config extends OkaeriConfig {
     public OkaeriLittleBiome getLittleBiomeByName(String name) {
         return littleBiomes.stream()
                 .filter(biome -> biome.name().equalsIgnoreCase(name))
+                .findFirst()
+                .orElse(null);
+    }
+
+
+    @Nullable
+    public OkaeriAnchorVariant getAnchorVariant(String name) {
+        return anchorVariants.stream()
+                .filter(variant -> variant.name().equalsIgnoreCase(name))
+                .findFirst()
+                .orElse(null);
+    }
+
+
+    @Nullable
+    public OkaeriAnchorExtender getAnchorExtender(String name) {
+        return anchorExtenders.stream()
+                .filter(extender -> extender.name().equalsIgnoreCase(name))
                 .findFirst()
                 .orElse(null);
     }

@@ -204,12 +204,17 @@ public class OkaeriLittleBiome extends OkaeriConfig {
 
 
     public ItemStack anchorItem() {
-        ItemStack itemStack = new ItemStack(this.anchorMaterial);
+        return anchorItem(this.anchorMaterial, this.anchorDisplayName, this.anchorLore);
+    }
+
+
+    public ItemStack anchorItem(Material material, String displayName, List<String> lore) {
+        ItemStack itemStack = new ItemStack(material);
         itemStack.editMeta(meta -> {
-            meta.displayName(TextUtil.minimessage("<!i>" + this.anchorDisplayName));
+            meta.displayName(TextUtil.minimessage("<!i>" + displayName));
             meta.addEnchant(Enchantment.LURE, 1, true);
             meta.addItemFlags(ItemFlag.HIDE_ENCHANTS);
-            meta.lore(this.anchorLore.stream()
+            meta.lore(lore.stream()
                     .map(line -> TextUtil.minimessage("<!i>" + line))
                     .toList()
             );

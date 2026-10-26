@@ -1,9 +1,11 @@
 package dev.lumas.biomes.events;
 
 import dev.lumas.biomes.LittleBiomes;
+import dev.lumas.biomes.model.AnchorExtension;
 import dev.lumas.biomes.model.AnchorScanner;
 import dev.lumas.biomes.model.CachedLittleBiomes;
 import dev.lumas.biomes.model.KeyedData;
+import dev.lumas.biomes.model.PlacedLittleBiome;
 import dev.lumas.biomes.model.SimpleBlockLocation;
 import dev.lumas.biomes.model.WorldTiedChunkLocation;
 import dev.wyck.keys.ResourceKey;
@@ -36,8 +38,10 @@ public class ChunkListeners implements Listener {
         WorldTiedChunkLocation worldTiedChunkLocation = WorldTiedChunkLocation.of(chunk);
         ResourceKey biomeKey = ResourceKey.fromString(biomeKeyString);
         SimpleBlockLocation anchorLocation = SimpleBlockLocation.fromSerialized(serializedAnchor, chunk.getWorld());
-        if (CachedLittleBiomes.INSTANCE.cacheChunk(worldTiedChunkLocation, biomeKey, anchorLocation)) {
-            AnchorScanner.refreshAround(chunk, biomeKey);
+        Integer radiusBlocks = PlacedLittleBiome.radiusOf(chunk);
+        AnchorExtension extension = AnchorExtension.of(chunk);
+        if (CachedLittleBiomes.INSTANCE.cacheChunk(worldTiedChunkLocation, biomeKey, anchorLocation, radiusBlocks, extension)) {
+            AnchorScanner.refreshAround(chunk, biomeKey, radiusBlocks, extension);
         }
     }
 }

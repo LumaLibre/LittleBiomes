@@ -1,6 +1,7 @@
 package dev.lumas.biomes.commands;
 
 import dev.lumas.biomes.commands.subcommand.GiveAnchorCommand;
+import dev.lumas.biomes.commands.subcommand.GiveExtenderCommand;
 import dev.lumas.biomes.commands.subcommand.NearestAnchorCommand;
 import dev.lumas.biomes.commands.subcommand.ReconfigureCommand;
 import dev.lumas.biomes.commands.subcommand.ReloadCommand;
@@ -17,6 +18,7 @@ public class CommandManager implements TabExecutor {
 
     private final List<Subcommand> subcommands = List.of(
             new GiveAnchorCommand(),
+            new GiveExtenderCommand(),
             new NearestAnchorCommand(),
             new ReloadCommand(),
             new ReconfigureCommand()
