@@ -4,6 +4,7 @@ import dev.lumas.biomes.LittleBiomes;
 import dev.lumas.biomes.configuration.OkaeriLittleBiome;
 import dev.lumas.biomes.model.KeyedData;
 import dev.lumas.biomes.model.PersonalBiomes;
+import dev.lumas.biomes.util.Executors;
 import dev.lumas.biomes.util.TextUtil;
 import dev.wyck.keys.ResourceKey;
 import net.kyori.adventure.text.Component;
@@ -54,28 +55,30 @@ public final class PersonalAnchorMenu implements InventoryHolder {
             Material.GREEN_STAINED_GLASS_PANE
     };
 
+    private final Player owner;
     private final Inventory inventory;
     private final @Nullable ResourceKey activeWhenOpened;
-    private @Nullable ResourceKey storedAnchor;
 
-    private PersonalAnchorMenu(Player player) {
-        this.storedAnchor = PersonalBiomes.INSTANCE.state(player).anchorKey();
-        this.activeWhenOpened = PersonalBiomes.INSTANCE.activeBiome(player);
-        this.inventory = Bukkit.createInventory(this, MENU_SIZE, TextUtil.minimessage(TITLE));
+    private PersonalAnchorMenu(Player owner, Player viewer) {
+        this.owner = owner;
+        this.activeWhenOpened = PersonalBiomes.INSTANCE.activeBiome(owner);
+        String title = owner.equals(viewer) ? TITLE : TITLE + " <gray>(%s)".formatted(owner.getName());
+        this.inventory = Bukkit.createInventory(this, MENU_SIZE, TextUtil.minimessage(title));
 
         decorate();
         renderAnchorSlot();
     }
 
-    public static void open(Player player) {
-        PersonalAnchorMenu menu = new PersonalAnchorMenu(player);
+    public static void open(Player owner, Player viewer) {
+        PersonalAnchorMenu menu = new PersonalAnchorMenu(owner, viewer);
 
-        if (menu.storedAnchor != null && LittleBiomes.okaeriConfig().getLittleBiome(menu.storedAnchor) == null) {
-            TextUtil.msg(player, "<red>Your stored anchor's biome (<gray>%s<!b><red>) no longer exists. Let a staff member know!".formatted(
-                    menu.storedAnchor));
+        ResourceKey storedAnchor = menu.storedAnchor();
+        if (storedAnchor != null && LittleBiomes.okaeriConfig().getLittleBiome(storedAnchor) == null) {
+            TextUtil.msg(viewer, "<red>%s stored anchor's biome (<gray>%s<!b><red>) no longer exists. Let a staff member know!".formatted(
+                    menu.isOwner(viewer) ? "Your" : owner.getName() + "'s", storedAnchor));
         }
 
-        player.openInventory(menu.getInventory());
+        Executors.sync(viewer, () -> viewer.openInventory(menu.getInventory()));
     }
 
 
@@ -84,40 +87,51 @@ public final class PersonalAnchorMenu implements InventoryHolder {
         return this.inventory;
     }
 
+    public Player owner() {
+        return this.owner;
+    }
+
+    public boolean isOwner(Player player) {
+        return this.owner.equals(player);
+    }
+
+    // Always read from the owner's live state, so two menus open on the same owner (the owner and an admin)
+    // can't both withdraw the same anchor.
     @Nullable
     public ResourceKey storedAnchor() {
-        return this.storedAnchor;
+        return PersonalBiomes.INSTANCE.state(this.owner).anchorKey();
     }
 
     public boolean hasAnchor() {
-        return this.storedAnchor != null;
+        return storedAnchor() != null;
     }
 
-    public boolean activeBiomeChanged(Player player) {
-        return !Objects.equals(this.activeWhenOpened, PersonalBiomes.INSTANCE.activeBiome(player));
+    public boolean activeBiomeChanged() {
+        return !Objects.equals(this.activeWhenOpened, PersonalBiomes.INSTANCE.activeBiome(this.owner));
     }
 
 
     @Nullable
-    public ItemStack withdraw(Player player) {
-        if (this.storedAnchor == null) {
+    public ItemStack withdraw(Player viewer) {
+        ResourceKey storedAnchor = storedAnchor();
+        if (storedAnchor == null) {
+            renderAnchorSlot();
             return null;
         }
 
-        OkaeriLittleBiome littleBiome = LittleBiomes.okaeriConfig().getLittleBiome(this.storedAnchor);
+        OkaeriLittleBiome littleBiome = LittleBiomes.okaeriConfig().getLittleBiome(storedAnchor);
         if (littleBiome == null) {
-            TextUtil.msg(player, "<red>That anchor's biome no longer exists, so it can't be handed back yet.");
+            TextUtil.msg(viewer, "<red>That anchor's biome no longer exists, so it can't be handed back yet.");
             return null;
         }
 
-        this.storedAnchor = null;
-        PersonalBiomes.INSTANCE.setAnchor(player, null);
+        PersonalBiomes.INSTANCE.setAnchor(this.owner, null);
         renderAnchorSlot();
         return littleBiome.anchorItem();
     }
 
-    public boolean deposit(Player player, @Nullable ItemStack candidate) {
-        if (this.storedAnchor != null || candidate == null || !KeyedData.ANCHOR.matches(candidate)) {
+    public boolean deposit(Player viewer, @Nullable ItemStack candidate) {
+        if (hasAnchor() || candidate == null || !KeyedData.ANCHOR.matches(candidate)) {
             return false;
         }
 
@@ -134,27 +148,27 @@ public final class PersonalAnchorMenu implements InventoryHolder {
         }
 
         if (LittleBiomes.okaeriConfig().getLittleBiome(anchorKey) == null) {
-            TextUtil.msg(player, "<red>That anchor's biome is not configured on this server.");
+            TextUtil.msg(viewer, "<red>That anchor's biome is not configured on this server.");
             return false;
         }
 
         // Only the biome key is stored for personal biomes, so a sized anchor would come back as a regular one.
         if (KeyedData.ANCHOR_RADIUS.matches(candidate) || KeyedData.ANCHOR_VARIANT.matches(candidate)) {
-            TextUtil.msg(player, "<red>Only regular-sized anchors can be used as a personal biome.");
+            TextUtil.msg(viewer, "<red>Only regular-sized anchors can be used as a personal biome.");
             return false;
         }
 
-        this.storedAnchor = anchorKey;
-        PersonalBiomes.INSTANCE.setAnchor(player, anchorKey);
+        PersonalBiomes.INSTANCE.setAnchor(this.owner, anchorKey);
         renderAnchorSlot();
         return true;
     }
 
 
     private void renderAnchorSlot() {
-        OkaeriLittleBiome littleBiome = this.storedAnchor == null
+        ResourceKey storedAnchor = storedAnchor();
+        OkaeriLittleBiome littleBiome = storedAnchor == null
                 ? null
-                : LittleBiomes.okaeriConfig().getLittleBiome(this.storedAnchor);
+                : LittleBiomes.okaeriConfig().getLittleBiome(storedAnchor);
 
         this.inventory.setItem(ANCHOR_SLOT, littleBiome != null ? littleBiome.anchorItem() : emptySlotItem());
     }

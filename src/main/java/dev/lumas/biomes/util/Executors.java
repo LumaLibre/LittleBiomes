@@ -6,6 +6,7 @@ import dev.lumas.biomes.LittleBiomes;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.World;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 
 import java.util.concurrent.TimeUnit;
@@ -66,6 +67,16 @@ public final class Executors {
                 t.printStackTrace();
             }
         });
+    }
+
+    public static ScheduledTask sync(Entity entity, Runnable runnable) {
+        return entity.getScheduler().run(PLUGIN, task -> {
+            try {
+                runnable.run();
+            } catch (Throwable t) {
+                t.printStackTrace();
+            }
+        }, null);
     }
 
 }

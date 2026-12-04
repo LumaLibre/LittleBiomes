@@ -20,6 +20,10 @@ public class PersonalAnchorMenuListeners implements Listener {
         if (!(event.getInventory().getHolder() instanceof PersonalAnchorMenu menu) || !(event.getWhoClicked() instanceof Player player)) {
             return;
         }
+        if (closeIfOwnerGone(menu, player)) {
+            event.setCancelled(true);
+            return;
+        }
 
         int rawSlot = event.getRawSlot();
         if (rawSlot < 0 || rawSlot >= event.getInventory().getSize()) {
@@ -84,6 +88,11 @@ public class PersonalAnchorMenuListeners implements Listener {
             return;
         }
 
+        if (closeIfOwnerGone(menu, player)) {
+            event.setCancelled(true);
+            return;
+        }
+
         int menuSize = event.getInventory().getSize();
         long slotsInMenu = event.getRawSlots().stream().filter(slot -> slot < menuSize).count();
         if (slotsInMenu == 0) {
@@ -96,7 +105,7 @@ public class PersonalAnchorMenuListeners implements Listener {
         }
 
         Executors.syncPlayerDelayed(player, 1, () -> {
-            if (!player.isOnline() || player.getOpenInventory().getTopInventory().getHolder() != menu) {
+            if (!player.isOnline() || !menu.owner().isOnline() || player.getOpenInventory().getTopInventory().getHolder() != menu) {
                 return;
             }
 
@@ -112,18 +121,32 @@ public class PersonalAnchorMenuListeners implements Listener {
 
     @EventHandler
     public void onInventoryClose(InventoryCloseEvent event) {
-        if (!(event.getInventory().getHolder() instanceof PersonalAnchorMenu menu) || !(event.getPlayer() instanceof Player player)) {
+        if (!(event.getInventory().getHolder() instanceof PersonalAnchorMenu menu)) {
             return;
         }
 
-        if (!player.isOnline()) {
+        Player owner = menu.owner();
+        if (!owner.isOnline()) {
             return;
         }
 
-        PersonalBiomes.INSTANCE.flush(player);
-        if (menu.activeBiomeChanged(player)) {
-            PersonalBiomes.INSTANCE.refresh(player);
+        // The owner may be in another region than whoever closed the menu, so touch them on their own thread.
+        Executors.sync(owner, () -> {
+            PersonalBiomes.INSTANCE.flush(owner);
+            if (menu.activeBiomeChanged()) {
+                PersonalBiomes.INSTANCE.refresh(owner);
+            }
+        });
+    }
+
+    // The owner logged out (or back in as a new Player object) while someone else had their menu open.
+    private static boolean closeIfOwnerGone(PersonalAnchorMenu menu, Player viewer) {
+        if (menu.owner().isOnline()) {
+            return false;
         }
+        TextUtil.msg(viewer, "<red>%s is no longer online.".formatted(menu.owner().getName()));
+        Executors.sync(viewer, viewer::closeInventory);
+        return true;
     }
 
     private static boolean depositOrSwap(PersonalAnchorMenu menu, Player player, ItemStack candidate) {
@@ -131,9 +154,7 @@ public class PersonalAnchorMenuListeners implements Listener {
             boolean deposited = menu.deposit(player, candidate);
             if (deposited) {
                 TextUtil.msg(player, "Deposited!");
-                if (!PersonalBiomes.INSTANCE.state(player).enabled()) {
-                    TextUtil.msg(player, "<gray>Use <white>/pbiome<gray> to switch your personal biome on.");
-                }
+                sendToggleHint(menu, player);
             }
             return deposited;
         }
@@ -149,10 +170,14 @@ public class PersonalAnchorMenuListeners implements Listener {
 
         PersonalAnchorMenu.give(player, previous);
         TextUtil.msg(player, "Anchor swapped.");
-        if (!PersonalBiomes.INSTANCE.state(player).enabled()) {
-            TextUtil.msg(player, "<gray>Use <white>/pbiome<gray> to switch your personal biome on.");
-        }
+        sendToggleHint(menu, player);
         return true;
+    }
+
+    private static void sendToggleHint(PersonalAnchorMenu menu, Player viewer) {
+        if (menu.isOwner(viewer) && !PersonalBiomes.INSTANCE.state(viewer).enabled()) {
+            TextUtil.msg(viewer, "<gray>Use <white>/pbiome<gray> to switch your personal biome on.");
+        }
     }
 
 

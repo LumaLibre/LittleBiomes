@@ -14,11 +14,14 @@ commands:
     usage: /<command>
   pbiome:
     description: Toggle your personal biome, or open the menu to store an anchor in.
-    usage: /<command> [anchor]
+    usage: /<command> anchor
 permissions:
   littlebiomes.command.pbiome:
     description: Toggle your personal biome on and off.
     default: op
   littlebiomes.command.pbiome.anchor:
     description: Open the personal biome anchor menu.
+    default: op
+  littlebiomes.command.pbiomeadmin:
+    description: Open and edit other players' personal biome anchor menus with /pbiome anchor <player>.
     default: op
