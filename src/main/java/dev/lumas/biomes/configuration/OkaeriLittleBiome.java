@@ -1,6 +1,7 @@
 package dev.lumas.biomes.configuration;
 
 import dev.lumas.biomes.enums.SimpleParticleData;
+import dev.wyck.biome.ClimateSettings;
 import dev.wyck.biome.CustomBiome;
 import dev.wyck.environment.GrassColorModifier;
 import dev.wyck.environment.attribute.EnvironmentAttributeMap;
@@ -59,6 +60,7 @@ public class OkaeriLittleBiome extends OkaeriConfig {
     private String foliageColor;
     private String dryFoliageColor;
     private String grassColor;
+    private Float temperature;
     private GrassColorModifier grassColorModifier;
     private PacketHandler.Priority biomePriority;
     private Map<ParticleTypes, Float> ambientParticles;
@@ -126,22 +128,25 @@ public class OkaeriLittleBiome extends OkaeriConfig {
 
         String dryFoliageColor = this.dryFoliageColor != null ? this.dryFoliageColor : this.foliageColor;
 
+        ClimateSettings climateSettings = temperature != null ? ClimateSettings.builder().temperature(temperature).build() : ClimateSettings.DEFAULT;
+
         return CustomBiome.builder()
-                .resourceKey(this.ResourceKey())
-                .fogColor(fogColor)
-                .foliageColor(foliageColor)
-                .dryFoliageColor(dryFoliageColor)
-                .skyColor(skyColor)
-                .waterColor(waterColor)
-                .waterFogColor(waterFogColor)
-                .grassColor(grassColor)
-                .blockReplacements(
-                        blockReplacements.entrySet().stream()
-                                .map(entry -> BlockReplacement.of(entry.getKey(), entry.getValue()))
-                                .toArray(BlockReplacement[]::new)
-                )
-                .attributes(environmentAttributeMap.with(EnvironmentAttributes.AMBIENT_PARTICLES, particleCatalog))
-                .build();
+            .resourceKey(this.ResourceKey())
+            .climateSettings(climateSettings)
+            .fogColor(fogColor)
+            .foliageColor(foliageColor)
+            .dryFoliageColor(dryFoliageColor)
+            .skyColor(skyColor)
+            .waterColor(waterColor)
+            .waterFogColor(waterFogColor)
+            .grassColor(grassColor)
+            .blockReplacements(
+                blockReplacements.entrySet().stream()
+                    .map(entry -> BlockReplacement.of(entry.getKey(), entry.getValue()))
+                    .toArray(BlockReplacement[]::new)
+            )
+            .attributes(environmentAttributeMap.with(EnvironmentAttributes.AMBIENT_PARTICLES, particleCatalog))
+            .build();
     }
 
 
